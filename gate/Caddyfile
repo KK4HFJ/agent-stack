@@ -1,0 +1,39 @@
+# The only published port of the stack, bound to the server's Tailscale address (see docker-compose.yml).
+# Plain HTTP inside the tailnet (WireGuard already encrypts it). Each path checks its own credential.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	# Fritzing MCP (checks its own bearer token):  http://<tailnet-ip>:8080/fritzing/mcp
+	handle_path /fritzing/* {
+		reverse_proxy fritzing-mcp:8765 {
+			header_up Host fritzing-mcp:8765
+		}
+	}
+
+	# KiCad runner (checks its own bearer token):  POST http://<tailnet-ip>:8080/kicad/job
+	handle_path /kicad/* {
+		reverse_proxy kicad:8080
+	}
+
+	# Agent browser MCP (no auth of its own, so the gate checks the token):  http://<tailnet-ip>:8080/browser/mcp
+	handle_path /browser/* {
+		@denied not header Authorization "Bearer {$BROWSER_MCP_TOKEN}"
+		respond @denied "unauthorized" 401
+		reverse_proxy browser:8931 {
+			header_up Host browser:8931
+		}
+	}
+
+	# Watch / log in by hand:  http://<tailnet-ip>:8080/view/vnc.html?path=view/websockify
+	handle_path /view/* {
+		basic_auth {
+			{$VIEW_USER} {$VIEW_PASSWORD_HASH}
+		}
+		reverse_proxy browser:6080
+	}
+
+	respond "not found" 404
+}

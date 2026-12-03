@@ -1,0 +1,66 @@
+# Build the three stack images, smoke-test them together (ci/smoke.py), then publish to GHCR.
+name: images
+
+on:
+  push:
+    branches: [main]
+    paths: ['browser/**', 'kicad/**', 'gate/**', 'ci/**', '.github/workflows/images.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-test-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      KICAD_RUNNER_TOKEN: ci-kicad-token-0123456789abcdef
+      BROWSER_MCP_TOKEN: ci-browser-token-0123456789abcdef
+      VIEW_USER: ci
+      VIEW_PASSWORD: ci-view-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        run: |
+          for img in browser kicad gate; do
+            docker buildx build --load -t "stack-$img:test" \
+              --cache-from "type=gha,scope=$img" --cache-to "type=gha,scope=$img,mode=max" "$img"
+          done
+
+      - name: Start the stack (minus Fritzing, which has its own image and CI)
+        run: |
+          docker network create stack
+          docker run -d --name browser --network stack --shm-size 1g -e MCP_ALLOWED_HOSTS=browser:8931 stack-browser:test
+          docker run -d --name kicad --network stack -e KICAD_RUNNER_TOKEN stack-kicad:test
+          HASH=$(docker run --rm caddy:2 caddy hash-password --plaintext "$VIEW_PASSWORD")
+          docker run -d --name gate --network stack -p 127.0.0.1:8080:8080 \
+            -e BROWSER_MCP_TOKEN -e VIEW_USER -e VIEW_PASSWORD_HASH="$HASH" stack-gate:test
+          for i in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:8080/kicad/health && break; sleep 2; done
+
+      - name: Smoke tests
+        run: |
+          python3 -m pip install --quiet "mcp>=2"
+          python3 ci/smoke.py
+
+      - name: Logs on failure
+        if: failure()
+        run: for c in gate browser kicad; do echo "=== $c"; docker logs --tail 80 $c; done
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish
+        run: |
+          for pair in browser:agent-browser kicad:kicad-runner gate:agent-gate; do
+            src=${pair%%:*}; dst=ghcr.io/kk4hfj/${pair#*:}
+            docker tag "stack-$src:test" "$dst:latest"
+            docker tag "stack-$src:test" "$dst:${GITHUB_SHA::7}"
+            docker push "$dst:latest"; docker push "$dst:${GITHUB_SHA::7}"
+          done

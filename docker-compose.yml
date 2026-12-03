@@ -1,0 +1,52 @@
+# Agent stack for n8n: Fritzing MCP, an agent browser (headed Chromium over MCP, viewable through noVNC) and a
+# headless KiCad runner, behind one gate. Only the gate is published, and only on this server's Tailscale address,
+# so nothing here is reachable from the internet. Secrets come from .env (see .env.example), never from this file.
+name: agent-stack
+
+services:
+  gate:
+    image: ghcr.io/kk4hfj/agent-gate:latest
+    restart: unless-stopped
+    ports:
+      - "${TAILNET_IP:?set TAILNET_IP to this server's Tailscale address}:8080:8080"
+    environment:
+      BROWSER_MCP_TOKEN: ${BROWSER_MCP_TOKEN:?}
+      VIEW_USER: ${VIEW_USER:-steve}
+      VIEW_PASSWORD_HASH: ${VIEW_PASSWORD_HASH:?run: docker run --rm caddy:2 caddy hash-password}
+    depends_on: [fritzing-mcp, browser, kicad]
+    mem_limit: 256m
+
+  fritzing-mcp:
+    image: ghcr.io/kk4hfj/fritzing-mcp:latest
+    restart: unless-stopped
+    environment:
+      FRITZING_MCP_TOKEN: ${FRITZING_MCP_TOKEN:?}
+      FRITZING_MCP_KICAD: "1"
+      FRITZING_MCP_ALLOWED_HOSTS: fritzing-mcp:8765
+    volumes:
+      - fritzing-sketches:/data/sketches
+    mem_limit: 2g
+    cpus: 1.0
+
+  browser:
+    image: ghcr.io/kk4hfj/agent-browser:latest
+    restart: unless-stopped
+    environment:
+      MCP_ALLOWED_HOSTS: browser:8931
+    volumes:
+      - browser-data:/data
+    shm_size: 1g
+    mem_limit: 2g
+    cpus: 1.0
+
+  kicad:
+    image: ghcr.io/kk4hfj/kicad-runner:latest
+    restart: unless-stopped
+    environment:
+      KICAD_RUNNER_TOKEN: ${KICAD_RUNNER_TOKEN:?}
+    mem_limit: 2g
+    cpus: 1.0
+
+volumes:
+  fritzing-sketches:
+  browser-data:

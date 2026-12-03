@@ -29,6 +29,15 @@ and renders) and the browser (an MCP client opens a real page). The Fritzing ima
 - **KiCad jobs** are a fixed list with fixed arguments; nothing from a request reaches a shell. Uploaded zips are
   checked for `../` paths and size before unpacking into a throwaway folder.
 
+## Network
+
+**Now:** Tailscale on both servers (this one and the n8n one); turn off key expiry for both in the Tailscale admin
+console. If Tailscale is down, calls to the stack fail; nothing becomes public.
+
+**Future upgrade (planned):** a plain WireGuard link between the two servers for n8n's traffic, so the automation
+doesn't depend on a third party, keeping Tailscale only for viewing from a laptop or phone. The stack only knows
+one address (`TAILNET_IP`), so the switch is a change of that value. Headscale is the other way out.
+
 ## Deploy (Hostinger VPS, Ubuntu 24.04)
 
 1. Tailscale on this server and on the n8n server (n8n containers reach tailnet addresses through the host).

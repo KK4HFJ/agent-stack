@@ -20,6 +20,7 @@ services:
     image: ghcr.io/kk4hfj/fritzing-mcp:latest
     restart: unless-stopped
     environment:
+      FRITZING_MCP_TRANSPORT: http
       FRITZING_MCP_TOKEN: ${FRITZING_MCP_TOKEN:?}
       FRITZING_MCP_KICAD: "1"
       FRITZING_MCP_ALLOWED_HOSTS: fritzing-mcp:8765
